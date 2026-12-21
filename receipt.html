@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment Receipt Maker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&family=Noto+Serif+Malayalam:wght@400;500;600&family=Noto+Sans+Malayalam:wght@400;600;700&display=swap">
+<style>
+  /* Layout: form on the left, live receipt preview on the right (sticky); one column on phones.
+     The receipt is the library's own artwork (1728x2304). Name, amount and mode of payment are
+     written on its three dotted lines. */
+  :root {
+    --bg: #F2F6EE;
+    --surface: #FFFFFF;
+    --fg: #14210F;
+    --muted: #55644F;
+    --line: #CFDBC8;
+    --accent: #2A7A1C;
+    --on-accent: #FFFFFF;
+    --mark: #FEDC0D;
+    --danger: #B3261E;
+    --font: "Poppins", "Noto Sans Malayalam", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0E170B; --surface: #16230F; --fg: #E8F0E3; --muted: #95A68E; --line: #2B4022;
+      --accent: #FEDC0D; --on-accent: #1A1700; --danger: #FF8A80; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0E170B; --surface: #16230F; --fg: #E8F0E3; --muted: #95A68E; --line: #2B4022;
+    --accent: #FEDC0D; --on-accent: #1A1700; --danger: #FF8A80; color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--fg); font-family: var(--font);
+    font-size: 16px; line-height: 1.5; margin: 0;
+    padding-block: 24px 40px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; display: grid; gap: 26px; }
+  header h1 { font-weight: 700; font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1.15; margin: 0 0 6px; text-wrap: balance; }
+  header p { margin: 0; color: var(--muted); max-width: 52ch; font-size: 0.95rem; }
+
+  .layout { display: grid; gap: 26px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  @media (min-width: 860px) {
+    .layout { grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 40px; }
+    .preview-col { position: sticky; top: 16px; }
+    canvas#receipt { max-width: min(480px, calc((100vh - 150px) * 3 / 4)); }
+  }
+
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; display: grid; gap: 18px; }
+  .field { display: grid; gap: 6px; min-width: 0; }
+  label, .label { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  input[type="text"], input[type="date"] {
+    width: 100%; font: inherit; font-size: 1.05rem; color: var(--fg);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px 14px; min-width: 0;
+  }
+  .amt { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0; }
+  .amt .rs { padding: 12px 14px; background: var(--line); border: 1px solid var(--line); border-right: 0; border-radius: 8px 0 0 8px; font-weight: 600; }
+  .amt input { border-radius: 0 8px 8px 0; }
+  input:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    font: inherit; font-weight: 600; font-size: 0.95rem;
+    background: var(--bg); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 16px; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--accent); }
+
+  .btns { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; }
+  button { font: inherit; font-weight: 600; font-size: 1.02rem; border-radius: 8px; padding: 13px 20px; cursor: pointer; border: 1px solid var(--accent); }
+  .primary { background: var(--accent); color: var(--on-accent); flex: 1 1 200px; }
+  .primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .ghost { background: transparent; color: var(--fg); border-color: var(--line); }
+  .ghost:hover { border-color: var(--accent); }
+
+  .stage { display: grid; gap: 14px; justify-items: center; }
+  .stage .btns { max-width: 480px; }
+  canvas#receipt {
+    width: 100%; max-width: 480px; aspect-ratio: 3 / 4; height: auto;
+    border-radius: 4px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22); background: #EBDDB8;
+  }
+  .status { min-height: 1.4em; margin: 0; font-size: 0.92rem; color: var(--muted); text-align: center; max-width: 480px; }
+  .status.err { color: var(--danger); }
+  .save-fallback { display: none; width: 100%; max-width: 480px; }
+  .save-fallback.on { display: grid; gap: 8px; }
+  .save-fallback img { width: 100%; border-radius: 4px; }
+  .save-fallback p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Payment Receipt Maker</h1>
+    <p>Type the member's name, the amount and how they paid, then download the receipt.</p>
+  </header>
+
+  <div class="layout">
+    <section class="panel" aria-label="Receipt details">
+      <div class="field">
+        <label for="name">1. Name</label>
+        <input id="name" type="text" autocomplete="off" placeholder="e.g. Anitha Menon" maxlength="60">
+      </div>
+      <div class="field">
+        <label for="amount">2. Amount received</label>
+        <div class="amt"><span class="rs">&#8377;</span><input id="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 500" maxlength="12"></div>
+      </div>
+      <div class="field">
+        <label for="mode">3. Mode of payment</label>
+        <input id="mode" type="text" autocomplete="off" placeholder="Cash / UPI / Bank transfer" maxlength="40">
+        <div class="chips" aria-label="Quick choices">
+          <button type="button" class="chip" data-mode="Cash">Cash</button>
+          <button type="button" class="chip" data-mode="UPI">UPI</button>
+          <button type="button" class="chip" data-mode="Card">Card</button>
+          <button type="button" class="chip" data-mode="Bank transfer">Bank transfer</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="date">4. Date</label>
+        <input id="date" type="date">
+      </div>
+    </section>
+
+    <section class="preview-col" aria-label="Receipt preview">
+      <div class="stage">
+        <canvas id="receipt" width="1728" height="2304" role="img" aria-label="Receipt preview"></canvas>
+        <div class="btns">
+          <button class="primary" id="save" type="button" disabled>Download receipt</button>
+          <button class="ghost" id="next" type="button">Next receipt</button>
+        </div>
+        <p class="status" id="status" role="status"></p>
+        <div class="save-fallback" id="fallback">
+          <img id="fallbackImg" alt="Finished receipt">
+          <p>Press and hold this image, then choose Save Image.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  var W = 1728, H = 2304;
+  var cv = document.getElementById("receipt");
+  var ctx = cv.getContext("2d");
+  var el = function (id) { return document.getElementById(id); };
+  var nameIn = el("name"), amtIn = el("amount"), modeIn = el("mode"), dateIn = el("date");
+  var saveBtn = el("save"), nextBtn = el("next"), statusEl = el("status");
+
+  var FONT = "'Source Serif 4','Noto Serif Malayalam','Noto Serif',Georgia,serif";
+  var INK = "#1B1810";
+  // Positions measured on the artwork: baseline sits just above each dotted line
+  var LINES = {
+    name:   { x: 426, end: 1500, y: 1659 },
+    amount: { x: 770, end: 1500, y: 1798 },
+    mode:   { x: 732, end: 1500, y: 1940 }
+  };
+  // The artwork has no Date line, so one is drawn in the same style, one line below Mode of Payment
+  var DATE = { labelX: 225, dotsY: 2091, baseline: 2096, end: 1500, gap: 26 };
+  var DOT = "rgb(67,55,38)";
+  var LABEL_REF = "Mode of Payment:", LABEL_REF_W = 466;   // width of that label in the artwork
+
+  function today() {
+    var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  }
+  function formatDate(v) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || "");
+    return m ? m[3] + "/" + m[2] + "/" + m[1] : "";
+  }
+  function drawDateLine(value) {
+    // label size is matched to the artwork's own labels
+    ctx.font = "500 60px " + FONT;
+    var size = Math.round(60 * LABEL_REF_W / ctx.measureText(LABEL_REF).width);
+    ctx.font = "500 " + size + "px " + FONT;
+    ctx.fillStyle = INK; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    ctx.fillText("Date:", DATE.labelX, DATE.baseline);
+    var start = DATE.labelX + ctx.measureText("Date:").width + DATE.gap;
+    ctx.fillStyle = DOT;
+    for (var x = start; x < DATE.end; x += 11.8) { ctx.beginPath(); ctx.arc(x, DATE.dotsY, 2.6, 0, Math.PI * 2); ctx.fill(); }
+    writeOn({ x: start + 10, end: DATE.end, y: DATE.dotsY - 10 }, value);
+  }
+
+  var tpl = new Image(), tplReady = false;
+
+  function setStatus(msg, isErr) { statusEl.textContent = msg || ""; statusEl.className = "status" + (isErr ? " err" : ""); }
+
+  function fitFont(text, weight, maxW, startPx, minPx) {
+    var px = startPx;
+    ctx.font = weight + " " + px + "px " + FONT;
+    while (px > minPx && ctx.measureText(text).width > maxW) { px -= 1; ctx.font = weight + " " + px + "px " + FONT; }
+    return px;
+  }
+
+  function formatAmount(raw) {
+    var t = raw.replace(/[^0-9.]/g, "");
+    if (!t) return "";
+    var parts = t.split(".");
+    var whole = parts[0].replace(/^0+(?=\d)/, "");
+    var digits = whole;
+    if (digits.length > 3) {
+      var last3 = digits.slice(-3), rest = digits.slice(0, -3);
+      digits = rest.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + last3;
+    }
+    if (parts.length > 1) {
+      var dec = parts.slice(1).join("").slice(0, 2);
+      if (dec.length) digits += "." + (dec.length === 1 ? dec + "0" : dec);
+    }
+    return digits;
+  }
+
+  function writeOn(line, text) {
+    if (!text) return;
+    ctx.fillStyle = INK;
+    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    fitFont(text, 500, line.end - line.x, 64, 28);
+    ctx.fillText(text, line.x, line.y);
+  }
+
+  function render() {
+    var name = nameIn.value.trim(), amt = formatAmount(amtIn.value.trim()), mode = modeIn.value.trim();
+    ctx.clearRect(0, 0, W, H);
+    if (tplReady) ctx.drawImage(tpl, 0, 0, W, H);
+    else { ctx.fillStyle = "#EBDDB8"; ctx.fillRect(0, 0, W, H); }
+    writeOn(LINES.name, name);
+    writeOn(LINES.amount, amt);
+    writeOn(LINES.mode, mode);
+    var date = formatDate(dateIn.value);
+    drawDateLine(date);
+
+    var ready = name.length > 0 && amt.length > 0 && mode.length > 0 && date.length > 0;
+    saveBtn.disabled = !ready;
+    if (!ready) setStatus("Fill in the name, amount, mode of payment and date to enable download.");
+    else if (/^Fill in/.test(statusEl.textContent)) setStatus("");
+    var fb = el("fallback");
+    if (fb.classList.contains("on")) el("fallbackImg").src = cv.toDataURL("image/png");
+  }
+
+  function loadFonts(text) {
+    if (!document.fonts || !document.fonts.load) return Promise.resolve();
+    var s = text || "Aa";
+    return Promise.all([
+      document.fonts.load("500 60px 'Source Serif 4'", s),
+      document.fonts.load("500 60px 'Noto Serif Malayalam'", s)
+    ]).catch(function () {});
+  }
+  var fontTimer = null;
+  function onInput() {
+    render();
+    clearTimeout(fontTimer);
+    fontTimer = setTimeout(function () { loadFonts(nameIn.value + modeIn.value).then(render); }, 250);
+  }
+
+  [nameIn, amtIn, modeIn, dateIn].forEach(function (i) { i.addEventListener("input", onInput); });
+  dateIn.value = today();
+  Array.prototype.forEach.call(document.querySelectorAll(".chip"), function (b) {
+    b.addEventListener("click", function () { modeIn.value = b.getAttribute("data-mode"); onInput(); });
+  });
+
+  function slug(s) {
+    var t = s.trim().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+    return t || "member";
+  }
+  function showFallback() {
+    el("fallbackImg").src = cv.toDataURL("image/png");
+    el("fallback").classList.add("on");
+  }
+
+  saveBtn.addEventListener("click", function () {
+    if (saveBtn.disabled) return;
+    var filename = "receipt-" + slug(nameIn.value) + ".png";
+    setStatus("");
+    cv.toBlob(function (blob) {
+      if (!blob) { setStatus("The receipt could not be created. Try again.", true); return; }
+      var url = URL.createObjectURL(blob), a = document.createElement("a");
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 4000);
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      if (ios) { showFallback(); setStatus("If the receipt did not save, press and hold the image below and choose Save Image."); }
+      else setStatus("Receipt downloaded. Check your Downloads folder, then tap Next receipt.");
+    }, "image/png");
+  });
+
+  nextBtn.addEventListener("click", function () {
+    nameIn.value = ""; amtIn.value = ""; modeIn.value = ""; dateIn.value = today();
+    el("fallback").classList.remove("on");
+    setStatus("");
+    render();
+    nameIn.focus();
+  });
+
+  render();
+  tpl.onload = function () { tplReady = true; render(); };
+  tpl.onerror = function () { setStatus("The receipt artwork could not be loaded. Reload the page.", true); };
+  tpl.src = "receipt-template.jpg";
+  loadFonts("Aa").then(render);
+})();
+</script>
+</body>
+</html>
